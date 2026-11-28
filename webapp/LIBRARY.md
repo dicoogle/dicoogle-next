@@ -92,6 +92,10 @@ createDicoogleApp("#root", {
 
 `createDicoogleApp` returns `{ config, pluginsReady, unmount }`.
 
+A small "Powered by Dicoogle" footer with the Dicoogle logo is always shown and is not
+configurable. Its logo is bundled with the code, so `branding.logoUrl` and a host's
+`public/logo.png` do not affect it.
+
 To replace an asset instead of configuring it, put a file with the same path in the host's
 `public/` directory (for example `public/logo.png`); it takes precedence over the library's.
 

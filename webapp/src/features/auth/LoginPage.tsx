@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { useAuthStore } from "@/stores/AuthStore";
 import { AlertCircle, Loader2 } from "lucide-react";
+import { PoweredByDicoogle } from "@/components/layout/PoweredByDicoogle";
 
 export function LoginPage() {
   const [username, setUsername] = useState("");
@@ -140,8 +141,8 @@ export function LoginPage() {
             </form>
 
             {/* Footer */}
-            <div className="mt-6 text-center text-sm text-gray-600 dark:text-gray-400">
-              <p>Powered by Dicoogle Open Source PACS</p>
+            <div className="mt-6 flex justify-center">
+              <PoweredByDicoogle />
             </div>
           </CardContent>
         </Card>
