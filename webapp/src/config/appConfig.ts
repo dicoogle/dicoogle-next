@@ -6,15 +6,6 @@
  * The standalone app fills this from its env in main.tsx; host apps pass it to createDicoogleApp.
  */
 
-export interface DicoogleBranding {
-  /** Product name, used as the logo's alt text and the document title. */
-  appName: string;
-  /** Logo shown in the header, login page and viewer. Defaults to `<publicBaseUrl>logo.png`. */
-  logoUrl?: string;
-  /** Line under the logo on the login page. */
-  tagline: string;
-}
-
 export interface DicoogleAppConfig {
   /**
    * Dicoogle Next API location: an absolute URL, or a path on the current origin (e.g.
@@ -24,7 +15,7 @@ export interface DicoogleAppConfig {
   /** Router basename the app is served under (e.g. "/experimental"). */
   basePath: string;
   /**
-   * URL the static assets (logo, DICOM workers) are served from; normally the host app's
+   * URL the static assets (DICOM workers) are served from; normally the host app's
    * import.meta.env.BASE_URL. Must end with "/".
    */
   publicBaseUrl: string;
@@ -32,22 +23,14 @@ export interface DicoogleAppConfig {
   filesystemStartPath?: string;
   /** Version reported to plugins through their context. */
   appVersion: string;
-  branding: DicoogleBranding;
 }
 
-export interface DicoogleAppConfigInput
-  extends Partial<Omit<DicoogleAppConfig, "branding">> {
-  branding?: Partial<DicoogleBranding>;
-}
+export type DicoogleAppConfigInput = Partial<DicoogleAppConfig>;
 
 const DEFAULT_CONFIG: DicoogleAppConfig = {
   basePath: "/experimental",
   publicBaseUrl: "/",
   appVersion: "1.0.0",
-  branding: {
-    appName: "Dicoogle",
-    tagline: "Medical Imaging PACS Platform",
-  },
 };
 
 let current: DicoogleAppConfig = DEFAULT_CONFIG;
@@ -65,7 +48,6 @@ export function configureApp(input: DicoogleAppConfigInput = {}): DicoogleAppCon
     ...DEFAULT_CONFIG,
     ...defined,
     publicBaseUrl: withTrailingSlash(defined.publicBaseUrl ?? DEFAULT_CONFIG.publicBaseUrl),
-    branding: { ...DEFAULT_CONFIG.branding, ...input.branding },
   };
   return current;
 }
@@ -86,11 +68,7 @@ export function resolveApiBaseUrl(): string {
   return window.location.origin;
 }
 
-/** URL of a file under the static assets, e.g. publicAssetUrl("logo.png"). */
+/** URL of a file under the static assets, e.g. publicAssetUrl("favicon.ico"). */
 export function publicAssetUrl(file: string): string {
   return `${current.publicBaseUrl}${file.replace(/^\//, "")}`;
-}
-
-export function logoUrl(): string {
-  return current.branding.logoUrl ?? publicAssetUrl("logo.png");
 }

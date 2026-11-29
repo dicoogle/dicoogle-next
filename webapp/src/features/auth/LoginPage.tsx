@@ -1,4 +1,4 @@
-import { getAppConfig, logoUrl } from "@/config/appConfig";
+import dicoogleLogo from "@/assets/dicoogle-logo.png";
 import { useState, FormEvent, useEffect, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import {
@@ -50,16 +50,16 @@ export function LoginPage() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-linear-to-br from-blue-50 to-indigo-100 dark:from-gray-900 dark:to-gray-800 p-4">
       <div className="w-full max-w-md">
-        {/* Logo and branding */}
+        {/* Logo */}
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center h-32 rounded-2xl mb-4">
             <img
-              src={logoUrl()}
-              alt={`${getAppConfig().branding.appName} Logo`}
+              src={dicoogleLogo}
+              alt="Dicoogle Logo"
             />
           </div>
           <p className="text-gray-600 dark:text-gray-400">
-            {getAppConfig().branding.tagline}
+            Medical Imaging PACS Platform
           </p>
         </div>
 

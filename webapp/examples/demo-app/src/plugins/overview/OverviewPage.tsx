@@ -8,7 +8,6 @@ import {
   CardHeader,
   CardTitle,
   dicoogleService,
-  getAppConfig,
   pluginRegistry,
   useAuthStore,
   usePlugins,
@@ -68,7 +67,7 @@ export function OverviewPage() {
       <div>
         <h1 className="text-2xl font-semibold">Overview</h1>
         <p className="text-muted-foreground">
-          {getAppConfig().branding.appName} — everything on this page comes from demo plugins.
+          Everything on this page comes from demo plugins.
         </p>
       </div>
 

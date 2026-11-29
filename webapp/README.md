@@ -47,7 +47,7 @@ For full architecture, lifecycle, API contracts, and extension types, see `docs/
 
 ### Using the web app in another project
 
-The app is also published as the npm package `@dicoogle/dicoogle-next-webapp` (GitHub Packages), so another project can host it with its own branding and plugins without forking this repository. See [`LIBRARY.md`](LIBRARY.md) and the demo project in [`examples/demo-app`](examples/demo-app).
+The app is also published as the npm package `@dicoogle/dicoogle-next-webapp` (GitHub Packages), so another project can host it with its own plugins without forking this repository. See [`LIBRARY.md`](LIBRARY.md) and the demo project in [`examples/demo-app`](examples/demo-app).
 
 ### Filesystem manager transition note
 

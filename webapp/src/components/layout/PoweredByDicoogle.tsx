@@ -1,9 +1,7 @@
-// The Dicoogle logo is bundled with the code rather than served from public/, so a host app
-// that replaces public/logo.png with its own branding still shows the Dicoogle mark here.
 import dicoogleLogo from "@/assets/dicoogle-logo.png";
 import { cn } from "@/utils/cn";
 
-/** "Powered by Dicoogle" attribution, shown on every page regardless of the host's branding. */
+/** "Powered by Dicoogle" attribution, shown on every page. */
 export function PoweredByDicoogle({ className }: { className?: string }) {
   return (
     <a

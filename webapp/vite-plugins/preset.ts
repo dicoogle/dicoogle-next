@@ -5,8 +5,7 @@
  *   export default defineConfig({ plugins: [react(), dicoogleNext()] });
  *
  * It applies the build settings Cornerstone needs (WebAssembly, ES-module workers) and serves
- * the library's static assets (logo, DICOM decode workers). A file with the same path in the
- * host's own public/ directory takes precedence, which is how a host replaces the logo.
+ * the library's static assets (favicon, DICOM decode workers).
  */
 import fs from "node:fs";
 import path from "node:path";

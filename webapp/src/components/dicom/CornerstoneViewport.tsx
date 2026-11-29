@@ -1,4 +1,4 @@
-import { getAppConfig, logoUrl } from "@/config/appConfig";
+import dicoogleLogo from "@/assets/dicoogle-logo.png";
 import { useEffect, useRef, useState, useMemo, useCallback } from "react";
 import * as cornerstone from "@cornerstonejs/core";
 import { Enums as csEnums } from "@cornerstonejs/core";
@@ -566,8 +566,8 @@ export function DicomViewer({
       <div className="bg-neutral-900 border-b border-neutral-800 px-4 py-2 flex items-center gap-3">
         {/* Dicoogle Logo - Left */}
         <img
-          src={logoUrl()}
-          alt={getAppConfig().branding.appName}
+          src={dicoogleLogo}
+          alt="Dicoogle"
           className="h-8"
         />
 

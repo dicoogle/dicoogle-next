@@ -11,11 +11,6 @@ createDicoogleApp("#root", {
   basePath: import.meta.env.BASE_URL,
   publicBaseUrl: import.meta.env.BASE_URL,
   appVersion: "0.0.0-demo",
-  branding: {
-    appName: "Demo PACS",
-    tagline: "A Dicoogle Next demo with custom plugins",
-    logoUrl: `${import.meta.env.BASE_URL}demo-logo.svg`,
-  },
   plugins: [
     // Plugins in this app: metadata given at registration, like a plugin.config.json would.
     {

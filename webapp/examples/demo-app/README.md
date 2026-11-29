@@ -1,8 +1,7 @@
 # Dicoogle Next demo app
 
 A host project built on the `@dicoogle/dicoogle-next-webapp` package (see
-[`../../LIBRARY.md`](../../LIBRARY.md)). It rebrands the app as "Demo PACS", changes the theme
-colour and adds five demo plugins, one for each kind of extension point:
+[`../../LIBRARY.md`](../../LIBRARY.md)). It adds five demo plugins, one for each kind of extension point:
 
 | Plugin | Where | Shows |
 | --- | --- | --- |
@@ -12,8 +11,7 @@ colour and adds five demo plugins, one for each kind of extension point:
 | [Patient timeline](src/plugins/patient-timeline) | View buttons above the results | A custom results view; registered **disabled**, switch it on in **Management > Plugins** |
 | [CSV export](packages/csv-export) | **Export CSV** above the results | A batch action, shipped as its own npm package, that emits events on the plugin event bus |
 
-`src/main.tsx` shows how the app is configured and the plugins registered; `src/index.css`
-shows how the theme is overridden; `public/demo-logo.svg` is the replacement logo.
+`src/main.tsx` shows how the app is configured and the plugins registered.
 
 ## Run it
 

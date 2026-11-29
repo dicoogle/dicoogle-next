@@ -1,4 +1,4 @@
-import { getAppConfig, logoUrl } from "@/config/appConfig";
+import dicoogleLogo from "@/assets/dicoogle-logo.png";
 import React, { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuthStore } from "@/stores/AuthStore";
@@ -47,8 +47,8 @@ export function MainLayout({ children }: MainLayoutProps) {
             onClick={() => navigate("/search")}
           >
             <img
-              src={logoUrl()}
-              alt={`${getAppConfig().branding.appName} Logo`}
+              src={dicoogleLogo}
+              alt="Dicoogle Logo"
               className="w-32 h-16 rounded-md object-contain"
             />
           </div>

@@ -1,8 +1,7 @@
 # Using the web app as a library
 
 The Dicoogle Next web app is published as **`@dicoogle/dicoogle-next-webapp`** on GitHub
-Packages. Another project can host the full app, set its own branding and configuration, and
-add pages, menu entries, search filters, result actions and settings tabs through plugins,
+Packages. Another project can host the full app, set its configuration, and add pages, menu entries, search filters, result actions and settings tabs through plugins,
 without forking this repository.
 
 A complete, buildable demo project with five example plugins (a page, a search filter, result
@@ -32,7 +31,7 @@ library share a single copy of each. Release versions use the `latest` dist-tag;
 ## Set up the host app
 
 **`vite.config.ts`**: the preset applies the build settings Cornerstone needs (WebAssembly,
-ES-module workers) and serves the library's static assets (logo, DICOM decode workers).
+ES-module workers) and serves the library's static assets (favicon, DICOM decode workers).
 
 ```ts
 import { defineConfig } from "vite";
@@ -70,7 +69,6 @@ createDicoogleApp("#root", {
   apiBaseUrl: "/next/api",
   basePath: import.meta.env.BASE_URL,
   publicBaseUrl: import.meta.env.BASE_URL,
-  branding: { appName: "My PACS", tagline: "Imaging for My Hospital" },
   plugins: [{ plugin: myPlugin, metadata: { id: "my-plugin", name: "My plugin", version: "1.0.0" } }],
 });
 ```
@@ -84,20 +82,12 @@ createDicoogleApp("#root", {
 | `publicBaseUrl` | `/` | Where static assets are served; normally `import.meta.env.BASE_URL`. |
 | `filesystemStartPath` | server roots | Folder the "Import Data" browser opens at. |
 | `appVersion` | `1.0.0` | Version reported to plugins in their context. |
-| `branding.appName` | `Dicoogle` | Product name (logo alt text). |
-| `branding.logoUrl` | `<publicBaseUrl>logo.png` | Logo in the header, login page and viewer. |
-| `branding.tagline` | `Medical Imaging PACS Platform` | Line under the logo on the login page. |
 | `plugins` | `[]` | Plugins, either a plugin object or `{ plugin, metadata, enabled }`. |
 | `strictMode` | `true` | Render inside `React.StrictMode`. |
 
 `createDicoogleApp` returns `{ config, pluginsReady, unmount }`.
 
-A small "Powered by Dicoogle" footer with the Dicoogle logo is always shown and is not
-configurable. Its logo is bundled with the code, so `branding.logoUrl` and a host's
-`public/logo.png` do not affect it.
-
-To replace an asset instead of configuring it, put a file with the same path in the host's
-`public/` directory (for example `public/logo.png`); it takes precedence over the library's.
+The app always shows the Dicoogle logo and a small "Powered by Dicoogle" footer.
 
 ## Writing plugins
 

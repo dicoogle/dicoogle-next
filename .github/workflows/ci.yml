@@ -60,7 +60,7 @@ jobs:
           npm pkg set "dependencies.@dicoogle/dicoogle-next-webapp=file:$TARBALL"
           npm install --no-audit --no-fund
           npm run build
-          test -f dist/demo-logo.svg && test -f dist/dicom-workers/610.min.worker.js
+          test -f dist/favicon.ico && test -f dist/dicom-workers/610.min.worker.js
 
   # JOB 2: BACKEND QUALITY CHECKS (Runs on GitHub Cloud)
   backend-checks:

@@ -14,11 +14,7 @@ export type {
   DicooglePluginRegistration,
 } from "@/bootstrap";
 export { getAppConfig, publicAssetUrl, resolveApiBaseUrl } from "@/config/appConfig";
-export type {
-  DicoogleAppConfig,
-  DicoogleAppConfigInput,
-  DicoogleBranding,
-} from "@/config/appConfig";
+export type { DicoogleAppConfig, DicoogleAppConfigInput } from "@/config/appConfig";
 
 // Plugin system: types, registry, lifecycle and extension hooks
 export * from "@/plugin-system";
