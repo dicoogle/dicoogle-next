@@ -50,15 +50,15 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.ref }}
 
       # Writes an .npmrc that authenticates @dicoogle to GitHub Packages with NODE_AUTH_TOKEN.
-      - name: Use Node.js 22
-        uses: actions/setup-node@v4
+      - name: Use Node.js (LTS)
+        uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: lts/*
           cache: npm
           cache-dependency-path: webapp/package-lock.json
           registry-url: https://npm.pkg.github.com

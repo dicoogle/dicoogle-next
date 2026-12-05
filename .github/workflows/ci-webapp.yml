@@ -1,0 +1,63 @@
+name: CI/CD Test Pipeline (webapp)
+
+on:
+  push:
+    branches: [main, dev]
+    tags: ["v*"]
+  pull_request:
+    paths: ['webapp/**', '.github/workflows/ci-webapp.yml']
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # FRONTEND QUALITY CHECKS (Runs on GitHub Cloud)
+  frontend-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ./webapp/
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Use Node.js (LTS)
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: ./webapp/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type-check
+        run: npm run type-check
+
+      # We run build here just to check for errors, but we DON'T upload artifacts.
+      # The actual deployment build happens inside Docker on the VM.
+      - name: Test Build
+        run: npm run build
+
+      # The npm package (@dicoogle/dicoogle-next-webapp): build it, then build the demo app
+      # against the packed tarball, as a consumer installing it from the registry would.
+      - name: Build library
+        run: npm run build:lib
+
+      - name: Build demo app against the packed library
+        run: |
+          TARBALL="$PWD/$(npm pack --ignore-scripts --silent | tail -1)"
+          HOST="$RUNNER_TEMP/demo-app"
+          cp -r examples/demo-app "$HOST"
+          cd "$HOST"
+          rm -f .npmrc
+          npm pkg set "dependencies.@dicoogle/dicoogle-next-webapp=file:$TARBALL"
+          npm install --no-audit --no-fund
+          npm run build
+          test -f dist/favicon.ico && test -f dist/dicom-workers/610.min.worker.js
