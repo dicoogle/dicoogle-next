@@ -140,6 +140,26 @@ app:
       primary-scheme: file
       enabled-schemes: []
       disabled-schemes: []
+  
+  deid:
+    ocr:
+      # Text recorded on pixels delection with OCR (Tesseract)
+      enabled: false
+      mode: managed
+      url: ""
+      python: ""
+      work-dir: ./data/deid-ocr
+      script-dir: ""
+      host: 127.0.0.1
+      port: 0
+      startup-timeout: 60s
+      request-timeout: 180s
+      conf: 50
+      phi-conf: 20
+      workers: 0
+      sample-frames: 5
+      per-frame: false
+      phi-from-header: true
 
 filesystem:
   max-entries: 1000

@@ -1,0 +1,6 @@
+# Dependencies for the OCR de-identification server (dicoogle-next-deid-ocr plugin).
+# The Tesseract executable is also required: sudo apt install tesseract-ocr
+numpy>=1.24
+pillow>=10.0
+pytesseract>=0.3.10
+scipy>=1.10   # optional: grows boxes to adjacent letters

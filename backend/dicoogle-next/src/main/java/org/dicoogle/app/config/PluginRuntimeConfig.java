@@ -11,9 +11,11 @@ import org.dicoogle.core.storage.StorageRouter;
 import org.dicoogle.sdk.query.QueryIndexPlugin;
 import org.dicoogle.sdk.query.QueryMoveService;
 import org.dicoogle.sdk.query.QueryService;
+import org.dicoogle.sdk.service.ServicePlugin;
 import org.dicoogle.sdk.storage.DicomInstanceLocator;
 import org.dicoogle.sdk.storage.StoragePlugin;
 import org.dicoogle.storage.filero.FileReadOnlyStoragePlugin;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -69,10 +71,13 @@ public class PluginRuntimeConfig {
 
   @Bean
   PluginRegistry pluginRegistry(
-      ActiveStoragePlugins activeStoragePlugins, List<QueryIndexPlugin> queryIndexPlugins) {
+      ActiveStoragePlugins activeStoragePlugins,
+      List<QueryIndexPlugin> queryIndexPlugins,
+      ObjectProvider<ServicePlugin> servicePlugins) {
     PluginRegistry registry = new PluginRegistry();
     activeStoragePlugins.plugins().forEach(registry::register);
     queryIndexPlugins.forEach(registry::register);
+    servicePlugins.orderedStream().forEach(registry::register);
     return registry;
   }
 

@@ -47,6 +47,9 @@ app:
       primary-scheme: file
       enabled-schemes: []
       disabled-schemes: []
+  deid:
+    ocr:
+      enabled: true
   security:
     docs-enabled: true
     basic-auth-enabled: true
