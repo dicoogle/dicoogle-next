@@ -42,3 +42,40 @@ app:
     local:
       enabled: true              # the built-in YAML user file (app.users.path)
 ```
+
+## Keycloak (OpenID Connect)
+
+The `dicoogle-next-auth-oidc` plugin works with any OpenID Connect provider; its defaults suit
+Keycloak.
+
+1. In your realm, create a client `dicoogle` (OpenID Connect, public, standard flow with PKCE).
+   Enable **Direct access grants** too if you want the built-in login form to sign in with
+   Keycloak users.
+2. Create a realm role (or a `dicoogle` client role) `dicoogle-admin` and assign it to
+   administrators.
+3. Configure Dicoogle:
+
+```yaml
+app:
+  auth:
+    backends: [local, keycloak]   # or [keycloak] to disable local users
+    oidc:
+      enabled: true
+      id: keycloak
+      label: Sign in with Keycloak
+      issuer-uri: https://sso.example.org/realms/dicoogle
+      client-id: dicoogle
+      password-grant-enabled: true  # POST /login forwards to Keycloak
+      admin-roles: [dicoogle-admin]
+      # required-roles: [dicoogle-user]  # only users with one of these roles may sign in
+      # client-secret: ...               # only for a confidential client
+      # audiences: [dicoogle]            # default: aud or azp must be the client id
+      # username-claim: preferred_username
+      # role-claims: [realm_access.roles, resource_access.{clientId}.roles]
+```
+
+Clients may then call the API with a Keycloak access token (`Authorization: Bearer <jwt>`). The
+token's signature, issuer, expiry and audience are checked against the realm's published keys,
+which are fetched on first use, so Dicoogle starts even when Keycloak is down.
+
+Users of this backend are managed in Keycloak; `GET/POST/DELETE /user` keep managing local users.
