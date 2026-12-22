@@ -5,9 +5,13 @@ import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import org.dicoogle.app.auth.AuthenticationService;
 import org.dicoogle.app.auth.TokenService;
-import org.dicoogle.app.users.UserService;
+import org.dicoogle.sdk.auth.AuthenticatedUser;
+import org.dicoogle.sdk.auth.LoginMethod;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -23,12 +27,13 @@ public class LoginController {
 
   private static final Logger log = LoggerFactory.getLogger(LoginController.class);
   private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final String ROLE_PREFIX = "ROLE_";
 
-  private final UserService userService;
+  private final AuthenticationService authenticationService;
   private final TokenService tokenService;
 
-  public LoginController(UserService userService, TokenService tokenService) {
-    this.userService = userService;
+  public LoginController(AuthenticationService authenticationService, TokenService tokenService) {
+    this.authenticationService = authenticationService;
     this.tokenService = tokenService;
   }
 
@@ -57,15 +62,24 @@ public class LoginController {
       return ResponseEntity.badRequest()
           .body(Map.of("success", false, "error", "missing username or password"));
     }
-    if (!userService.authenticate(user, pass)) {
+    Optional<AuthenticatedUser> authenticated =
+        authenticationService.authenticatePassword(user, pass);
+    if (authenticated.isEmpty()) {
       return ResponseEntity.status(401)
           .body(Map.of("success", false, "error", "invalid credentials"));
     }
-    String token = tokenService.createToken(user);
-    var userServiceUser = userService.findByUsername(user);
-    boolean admin = userServiceUser != null && userServiceUser.isAdmin();
-    List<String> roles = admin ? List.of("admin") : List.of();
-    return ResponseEntity.ok(Map.of("user", user, "admin", admin, "roles", roles, "token", token));
+    AuthenticatedUser principal = authenticated.get();
+    String token = tokenService.createToken(principal);
+    return ResponseEntity.ok(
+        Map.of(
+            "user",
+            principal.username(),
+            "admin",
+            principal.isAdmin(),
+            "roles",
+            List.copyOf(principal.roles()),
+            "token",
+            token));
   }
 
   @GetMapping("/login")
@@ -74,16 +88,20 @@ public class LoginController {
     if (auth == null || !auth.isAuthenticated()) {
       return ResponseEntity.ok(Map.of("success", false));
     }
-    boolean admin =
-        auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-    return ResponseEntity.ok(
-        Map.of(
-            "user",
-            auth.getName(),
-            "admin",
-            admin,
-            "roles",
-            admin ? List.of("admin") : List.of("user")));
+    List<String> roles =
+        auth.getAuthorities().stream()
+            .map(a -> a.getAuthority())
+            .filter(a -> a.startsWith(ROLE_PREFIX))
+            .map(a -> a.substring(ROLE_PREFIX.length()).toLowerCase(Locale.ROOT))
+            .toList();
+    boolean admin = roles.contains(AuthenticatedUser.ADMIN_ROLE);
+    return ResponseEntity.ok(Map.of("user", auth.getName(), "admin", admin, "roles", roles));
+  }
+
+  @GetMapping("/auth/methods")
+  @Operation(summary = "List the ways a user can sign in")
+  public List<LoginMethod> loginMethods() {
+    return authenticationService.loginMethods();
   }
 
   @PostMapping("/logout")

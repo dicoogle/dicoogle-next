@@ -1,21 +1,24 @@
 package org.dicoogle.app.auth;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import org.springframework.stereotype.Service;
+import org.dicoogle.sdk.auth.AuthenticatedUser;
 
-@Service
+/** Issues and validates opaque session tokens for users authenticated by any backend. */
 public class TokenService {
 
   private final ConcurrentHashMap<String, TokenEntry> tokens = new ConcurrentHashMap<>();
+  private final Duration ttl;
 
-  // 1 hour default TTL
-  private static final long TTL_SECONDS = 3600;
+  public TokenService(Duration ttl) {
+    this.ttl = ttl;
+  }
 
-  public String createToken(String username) {
+  public String createToken(AuthenticatedUser user) {
     String token = UUID.randomUUID().toString();
-    tokens.put(token, new TokenEntry(token, username));
+    tokens.put(token, new TokenEntry(token, user));
     return token;
   }
 
@@ -24,7 +27,7 @@ public class TokenService {
     if (entry == null) {
       return null;
     }
-    if (entry.getCreatedAt().plusSeconds(TTL_SECONDS).isBefore(Instant.now())) {
+    if (entry.getCreatedAt().plus(ttl).isBefore(Instant.now())) {
       tokens.remove(token);
       return null;
     }

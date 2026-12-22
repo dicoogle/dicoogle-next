@@ -1,9 +1,9 @@
 package org.dicoogle.app.config;
 
 import java.util.List;
+import org.dicoogle.app.auth.AuthenticationService;
 import org.dicoogle.app.auth.TokenAuthenticationFilter;
 import org.dicoogle.app.auth.TokenService;
-import org.dicoogle.app.users.UserService;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -55,6 +55,8 @@ public class SecurityConfig {
                   .permitAll()
                   .requestMatchers(HttpMethod.POST, "/login")
                   .permitAll()
+                  .requestMatchers(HttpMethod.GET, "/auth/methods")
+                  .permitAll()
                   .requestMatchers(HttpMethod.POST, "/logout")
                   .authenticated()
                   .requestMatchers(HttpMethod.GET, "/system/index/status")
@@ -94,9 +96,11 @@ public class SecurityConfig {
 
   @Bean
   TokenAuthenticationFilter tokenAuthenticationFilter(
-      TokenService tokenService, UserService userService, SecurityProperties properties) {
+      TokenService tokenService,
+      AuthenticationService authenticationService,
+      SecurityProperties properties) {
     return new TokenAuthenticationFilter(
-        tokenService, userService, properties.isBasicAuthEnabled());
+        tokenService, authenticationService, properties.isBasicAuthEnabled());
   }
 
   @Bean

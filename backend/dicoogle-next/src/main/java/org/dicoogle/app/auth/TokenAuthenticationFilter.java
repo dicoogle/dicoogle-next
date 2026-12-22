@@ -5,23 +5,29 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Base64;
-import org.dicoogle.app.users.UserService;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import java.util.Optional;
+import org.dicoogle.sdk.auth.AuthenticatedUser;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+/**
+ * Authenticates requests with a Dicoogle session token, an external bearer token accepted by a
+ * backend, or (optionally) HTTP Basic credentials.
+ */
 public class TokenAuthenticationFilter extends OncePerRequestFilter {
 
   private final TokenService tokenService;
-  private final UserService userService;
+  private final AuthenticationService authenticationService;
   private final boolean basicAuthEnabled;
 
   public TokenAuthenticationFilter(
-      TokenService tokenService, UserService userService, boolean basicAuthEnabled) {
+      TokenService tokenService,
+      AuthenticationService authenticationService,
+      boolean basicAuthEnabled) {
     this.tokenService = tokenService;
-    this.userService = userService;
+    this.authenticationService = authenticationService;
     this.basicAuthEnabled = basicAuthEnabled;
   }
 
@@ -30,66 +36,64 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
 
+    Optional<AuthenticatedUser> user = Optional.empty();
     String header = request.getHeader("Authorization");
     if (header != null && !header.isBlank()) {
       if (header.startsWith("Bearer ")) {
-        authenticateWithToken(header.substring(7));
-      } else if (basicAuthEnabled && header.startsWith("Basic ")) {
-        authenticateWithBasic(header.substring(6));
+        user = authenticateWithToken(header.substring(7).trim());
+      } else if (header.startsWith("Basic ")) {
+        if (basicAuthEnabled) {
+          user = authenticateWithBasic(header.substring(6).trim());
+        }
       } else {
         // dicoogle-client sends bare tokens without "Bearer " prefix
-        authenticateWithToken(header);
+        user = authenticateWithToken(header.trim());
       }
     } else {
       String token = request.getParameter("token");
       if (token != null && !token.isBlank()) {
-        authenticateWithToken(token);
+        user = authenticateWithToken(token);
       }
     }
+    user.ifPresent(
+        u ->
+            SecurityContextHolder.getContext()
+                .setAuthentication(new DicoogleAuthenticationToken(u)));
     chain.doFilter(request, response);
   }
 
-  private void authenticateWithToken(String token) {
+  private Optional<AuthenticatedUser> authenticateWithToken(String token) {
     if (token.isBlank()) {
-      return;
+      return Optional.empty();
     }
     TokenEntry entry = tokenService.validateToken(token);
     if (entry != null) {
-      try {
-        UserDetails user = userService.loadUserByUsername(entry.getUsername());
-        if (user != null && user.isEnabled()) {
-          UsernamePasswordAuthenticationToken auth =
-              new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
-          SecurityContextHolder.getContext().setAuthentication(auth);
-        }
-      } catch (Exception ignored) {
-        // user deleted or disabled — treat as unauthenticated
+      Optional<AuthenticatedUser> current = authenticationService.refresh(entry.getUser());
+      if (current.isEmpty()) {
+        // user deleted or disabled — the session is no longer valid
+        tokenService.revokeToken(token);
       }
+      return current;
     }
+    return authenticationService.authenticateBearer(token);
   }
 
-  private void authenticateWithBasic(String encoded) {
+  private Optional<AuthenticatedUser> authenticateWithBasic(String encoded) {
     if (encoded.isBlank()) {
-      return;
+      return Optional.empty();
     }
+    String decoded;
     try {
-      String decoded = new String(Base64.getDecoder().decode(encoded));
-      int colon = decoded.indexOf(':');
-      if (colon <= 0 || colon >= decoded.length() - 1) {
-        return;
-      }
-      String username = decoded.substring(0, colon);
-      String password = decoded.substring(colon + 1);
-      if (userService.authenticate(username, password)) {
-        UserDetails user = userService.loadUserByUsername(username);
-        if (user != null && user.isEnabled()) {
-          UsernamePasswordAuthenticationToken auth =
-              new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
-          SecurityContextHolder.getContext().setAuthentication(auth);
-        }
-      }
-    } catch (Exception ignored) {
+      decoded = new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8);
+    } catch (IllegalArgumentException ex) {
       // malformed Basic header — treat as unauthenticated
+      return Optional.empty();
     }
+    int colon = decoded.indexOf(':');
+    if (colon <= 0 || colon >= decoded.length() - 1) {
+      return Optional.empty();
+    }
+    return authenticationService.authenticatePassword(
+        decoded.substring(0, colon), decoded.substring(colon + 1));
   }
 }
