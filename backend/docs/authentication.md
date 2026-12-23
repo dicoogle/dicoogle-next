@@ -30,7 +30,13 @@ conditional on its `enabled` property.
 
 `POST /login` returns an opaque session token, valid for `app.auth.token-ttl`. On every request
 with that token, Dicoogle calls the issuing backend's `refresh(user)` so that disabled users and
-role changes take effect immediately.
+role changes take effect immediately. A backend returns empty from `refresh` only when the session
+must end; if it cannot decide right now (e.g. its provider is unreachable) it throws
+`AuthenticationBackendException`, and the request is refused but the session is kept.
+
+`POST /logout` revokes the session token and calls the backend's `logout(user)`, so it can end the
+session at its provider. Tokens issued by an external provider are not held by Dicoogle: they stay
+valid until they expire, and the client ends the session at the provider.
 
 ## Configuration
 

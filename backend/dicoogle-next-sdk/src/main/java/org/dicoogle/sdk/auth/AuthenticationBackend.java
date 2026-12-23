@@ -46,10 +46,27 @@ public interface AuthenticationBackend extends DicooglePlugin {
    * look users up (for example, a token-only backend) return the {@code cached} user unchanged,
    * which is the default.
    *
+   * <p>Return empty only when the session must end for good (user deleted or disabled, provider
+   * session expired): Dicoogle then revokes the session token. When the backend cannot decide for
+   * now (e.g. its identity provider is unreachable), throw {@link AuthenticationBackendException}
+   * instead: the request is refused but the session is kept.
+   *
    * @param cached the user as authenticated when the session was created
    * @return the current user, or empty if the user no longer exists or is disabled
+   * @throws AuthenticationBackendException if the backend cannot decide right now
    */
   default Optional<AuthenticatedUser> refresh(AuthenticatedUser cached) {
     return Optional.of(cached);
   }
+
+  /**
+   * Called when a Dicoogle session of a user authenticated by this backend ends with {@code POST
+   * /logout}, so the backend can release what it holds for it (e.g. end the session at the identity
+   * provider). The default does nothing.
+   *
+   * <p>Failures are logged and do not stop the logout.
+   *
+   * @param user the user of the session that ends
+   */
+  default void logout(AuthenticatedUser user) {}
 }
