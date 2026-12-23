@@ -48,3 +48,49 @@ app:
     local:
       enabled: true              # the built-in YAML user file (app.users.path)
 ```
+
+## Keycloak (OpenID Connect)
+
+The `dicoogle-next-auth-oidc` plugin works with any OpenID Connect provider; its defaults suit
+Keycloak.
+
+1. In your realm, create a client `dicoogle` (OpenID Connect, public, standard flow with PKCE).
+   Enable **Direct access grants** too if you want the built-in login form to sign in with
+   Keycloak users.
+2. Create a realm role (or a `dicoogle` client role) `dicoogle-admin` and assign it to
+   administrators.
+3. Configure Dicoogle:
+
+```yaml
+app:
+  auth:
+    backends: [local, keycloak]   # or [keycloak] to disable local users
+    oidc:
+      enabled: true
+      id: keycloak
+      label: Sign in with Keycloak
+      issuer-uri: https://sso.example.org/realms/dicoogle
+      client-id: dicoogle
+      password-grant-enabled: true  # POST /login forwards to Keycloak
+      admin-roles: [dicoogle-admin]
+      # required-roles: [dicoogle-user]  # only users with one of these roles may sign in
+      # client-secret: ...               # only for a confidential client
+      # audiences: [dicoogle-api]        # strict aud check; default: aud or azp is the client id
+      # username-claim: preferred_username
+      # role-claims: [realm_access.roles, resource_access.{clientId}.roles]
+```
+
+Clients may then call the API with a Keycloak access token (`Authorization: Bearer <jwt>`). The
+token's signature, issuer, expiry and audience are checked against the realm's published keys,
+which are fetched on first use, so Dicoogle starts even when Keycloak is down.
+
+With an explicit `audiences` list, Keycloak must put that audience in the token (an *Audience*
+mapper on the client); the `azp` fallback then no longer applies.
+
+Sessions from a password-grant login follow the Keycloak session: when the access token expires,
+Dicoogle renews it with the refresh token, picking up role changes. If Keycloak refuses (user
+disabled, session ended in Keycloak), the Dicoogle session ends; if Keycloak is unreachable, the
+request is refused but the session is kept. `POST /logout` ends the Keycloak session too. Tokens
+sent directly as bearer tokens are not affected by `POST /logout`: the client logs out at Keycloak.
+
+Users of this backend are managed in Keycloak; `GET/POST/DELETE /user` keep managing local users.
