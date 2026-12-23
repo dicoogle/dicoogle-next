@@ -75,7 +75,7 @@ app:
       admin-roles: [dicoogle-admin]
       # required-roles: [dicoogle-user]  # only users with one of these roles may sign in
       # client-secret: ...               # only for a confidential client
-      # audiences: [dicoogle]            # default: aud or azp must be the client id
+      # audiences: [dicoogle-api]        # strict aud check; default: aud or azp is the client id
       # username-claim: preferred_username
       # role-claims: [realm_access.roles, resource_access.{clientId}.roles]
 ```
@@ -83,5 +83,14 @@ app:
 Clients may then call the API with a Keycloak access token (`Authorization: Bearer <jwt>`). The
 token's signature, issuer, expiry and audience are checked against the realm's published keys,
 which are fetched on first use, so Dicoogle starts even when Keycloak is down.
+
+With an explicit `audiences` list, Keycloak must put that audience in the token (an *Audience*
+mapper on the client); the `azp` fallback then no longer applies.
+
+Sessions from a password-grant login follow the Keycloak session: when the access token expires,
+Dicoogle renews it with the refresh token, picking up role changes. If Keycloak refuses (user
+disabled, session ended in Keycloak), the Dicoogle session ends; if Keycloak is unreachable, the
+request is refused but the session is kept. `POST /logout` ends the Keycloak session too. Tokens
+sent directly as bearer tokens are not affected by `POST /logout`: the client logs out at Keycloak.
 
 Users of this backend are managed in Keycloak; `GET/POST/DELETE /user` keep managing local users.

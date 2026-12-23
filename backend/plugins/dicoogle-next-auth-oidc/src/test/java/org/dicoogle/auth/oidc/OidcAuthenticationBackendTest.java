@@ -15,11 +15,15 @@ import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import org.dicoogle.sdk.auth.AuthenticatedUser;
 import org.dicoogle.sdk.auth.AuthenticationBackendException;
@@ -142,16 +146,126 @@ class OidcAuthenticationBackendTest {
 
   @Test
   void passwordGrantGoesToTheTokenEndpoint() throws Exception {
-    AtomicReference<String> form = new AtomicReference<>();
-    String issuer = startProvider(form);
-    OidcAuthProperties props = properties(issuer);
-    props.setPasswordGrantEnabled(true);
-    var backend = new OidcAuthenticationBackend(props, decoder(props));
+    var provider = new FakeProvider();
+    var backend = provider.backend();
 
     assertTrue(backend.authenticate("alice", "pw").orElseThrow().isAdmin());
-    assertTrue(form.get().contains("grant_type=password"));
-    assertTrue(form.get().contains("username=alice"));
+    assertTrue(provider.lastForm("/token").contains("grant_type=password"));
+    assertTrue(provider.lastForm("/token").contains("username=alice"));
     assertTrue(backend.authenticate("alice", "wrong").isEmpty());
+  }
+
+  @Test
+  void passwordSessionIsRenewedWhenTheAccessTokenExpires() throws Exception {
+    var provider = new FakeProvider();
+    var backend = provider.backend();
+    AuthenticatedUser user = backend.authenticate("alice", "pw").orElseThrow();
+    int calls = provider.tokenCalls;
+
+    assertTrue(backend.refresh(user).isPresent(), "still valid: no call to the provider");
+    assertEquals(calls, provider.tokenCalls);
+
+    provider.clock.advance(Duration.ofMinutes(10));
+    provider.admin = false;
+    AuthenticatedUser renewed = backend.refresh(user).orElseThrow();
+    assertTrue(provider.lastForm("/token").contains("grant_type=refresh_token"));
+    assertTrue(provider.lastForm("/token").contains("refresh_token=rt-1"));
+    assertFalse(renewed.isAdmin(), "roles picked up from the renewed token");
+  }
+
+  @Test
+  void passwordSessionEndsWhenTheProviderRefusesToRenewIt() throws Exception {
+    var provider = new FakeProvider();
+    var backend = provider.backend();
+    AuthenticatedUser user = backend.authenticate("alice", "pw").orElseThrow();
+
+    provider.clock.advance(Duration.ofMinutes(10));
+    provider.refreshAccepted = false;
+
+    assertTrue(backend.refresh(user).isEmpty());
+  }
+
+  @Test
+  void passwordSessionIsKeptWhenTheProviderIsDown() throws Exception {
+    var provider = new FakeProvider();
+    var backend = provider.backend();
+    AuthenticatedUser user = backend.authenticate("alice", "pw").orElseThrow();
+
+    provider.clock.advance(Duration.ofMinutes(10));
+    provider.down = true;
+    assertThrows(AuthenticationBackendException.class, () -> backend.refresh(user));
+
+    provider.down = false;
+    assertTrue(backend.refresh(user).isPresent());
+  }
+
+  @Test
+  void logoutEndsTheProviderSession() throws Exception {
+    var provider = new FakeProvider();
+    var backend = provider.backend();
+    AuthenticatedUser user = backend.authenticate("alice", "pw").orElseThrow();
+
+    backend.logout(user);
+
+    assertTrue(provider.lastForm("/logout").contains("refresh_token=rt-1"));
+    assertTrue(provider.lastForm("/logout").contains("client_id=dicoogle"));
+    assertTrue(backend.refresh(user).isEmpty());
+  }
+
+  @Test
+  void logoutOfABearerTokenUserDoesNothing() throws Exception {
+    var backend = backend(properties(ISSUER));
+    AuthenticatedUser user =
+        backend
+            .authenticateToken(sign(key, c -> c.claim("preferred_username", "bob")))
+            .orElseThrow();
+
+    backend.logout(user);
+    assertTrue(backend.refresh(user).isPresent());
+  }
+
+  @Test
+  void explicitAudiencesAreStrict() throws Exception {
+    OidcAuthProperties props = properties(ISSUER);
+    props.setAudiences(List.of("dicoogle-api"));
+    var backend = backend(props);
+
+    assertTrue(
+        backend.authenticateToken(sign(key, c -> c.claim("preferred_username", "eve"))).isEmpty(),
+        "azp matching the client id no longer bypasses the audience");
+    assertTrue(
+        backend
+            .authenticateToken(
+                sign(key, c -> c.claim("preferred_username", "bob").audience("dicoogle-api")))
+            .isPresent());
+  }
+
+  @Test
+  void clientRolesWorkWithDotsInTheClientId() throws Exception {
+    OidcAuthProperties props = properties(ISSUER);
+    props.setClientId("org.dicoogle.web");
+    var backend = backend(props);
+    String token =
+        sign(
+            key,
+            c ->
+                c.claim("preferred_username", "alice")
+                    .claim("azp", "org.dicoogle.web")
+                    .claim(
+                        "resource_access",
+                        Map.of("org.dicoogle.web", Map.of("roles", List.of("dicoogle-admin")))));
+
+    assertTrue(backend.authenticateToken(token).orElseThrow().isAdmin());
+  }
+
+  @Test
+  void tokenWithoutSubjectIsAccepted() throws Exception {
+    var backend = backend(properties(ISSUER));
+    String token = sign(key, c -> c.subject(null).claim("preferred_username", "alice"));
+
+    AuthenticatedUser user = backend.authenticateToken(token).orElseThrow();
+    assertEquals("alice", user.username());
+    assertFalse(user.attributes().containsKey("sub"));
   }
 
   @Test
@@ -164,7 +278,7 @@ class OidcAuthenticationBackendTest {
   void unreachableProviderIsABackendFailure() {
     OidcAuthProperties props = properties("http://127.0.0.1:1/realms/x");
     props.setPasswordGrantEnabled(true);
-    var backend = new OidcAuthenticationBackend(props, decoder(props));
+    var backend = backend(props);
     assertThrows(AuthenticationBackendException.class, () -> backend.authenticate("a", "b"));
   }
 
@@ -193,25 +307,27 @@ class OidcAuthenticationBackendTest {
   }
 
   private static OidcAuthenticationBackend backend(OidcAuthProperties props) {
-    return new OidcAuthenticationBackend(props, decoder(props));
+    return new OidcAuthenticationBackend(props, decoder(props), Clock.systemUTC());
   }
 
   private static NimbusJwtDecoder decoder(OidcAuthProperties props) {
     try {
       NimbusJwtDecoder decoder = NimbusJwtDecoder.withPublicKey(key.toRSAPublicKey()).build();
-      decoder.setJwtValidator(new OidcAuthenticationBackend(props, decoder).validator());
+      decoder.setJwtValidator(
+          new OidcAuthenticationBackend(props, decoder, Clock.systemUTC()).validator());
       return decoder;
     } catch (Exception ex) {
       throw new IllegalStateException(ex);
     }
   }
 
-  private String sign(RSAKey signingKey, Consumer<JWTClaimsSet.Builder> customizer)
+  private static String sign(RSAKey signingKey, Consumer<JWTClaimsSet.Builder> customizer)
       throws Exception {
     return sign(signingKey, ISSUER, customizer);
   }
 
-  private String sign(RSAKey signingKey, String issuer, Consumer<JWTClaimsSet.Builder> customizer)
+  private static String sign(
+      RSAKey signingKey, String issuer, Consumer<JWTClaimsSet.Builder> customizer)
       throws Exception {
     JWTClaimsSet.Builder claims =
         new JWTClaimsSet.Builder()
@@ -230,43 +346,118 @@ class OidcAuthenticationBackendTest {
     return jwt.serialize();
   }
 
-  /** Starts a fake provider; the token it issues must carry the provider's own issuer. */
-  private String startProvider(AtomicReference<String> form) throws Exception {
-    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    String issuer = "http://127.0.0.1:" + server.getAddress().getPort() + "/realms/dicoogle";
-    String token =
-        sign(
+  /** A clock the test moves forward. */
+  static class TestClock extends Clock {
+
+    private volatile Instant now = Instant.now();
+
+    void advance(Duration duration) {
+      now = now.plus(duration);
+    }
+
+    @Override
+    public Instant instant() {
+      return now;
+    }
+
+    @Override
+    public ZoneId getZone() {
+      return ZoneOffset.UTC;
+    }
+
+    @Override
+    public Clock withZone(ZoneId zone) {
+      return this;
+    }
+  }
+
+  /** A fake Keycloak realm: discovery, token endpoint (password, refresh_token) and logout. */
+  class FakeProvider {
+
+    final TestClock clock = new TestClock();
+    final String issuer;
+    final Map<String, String> forms = new ConcurrentHashMap<>();
+    volatile boolean admin = true;
+    volatile boolean refreshAccepted = true;
+    volatile boolean down;
+    volatile int tokenCalls;
+
+    FakeProvider() throws Exception {
+      server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+      String base = "http://127.0.0.1:" + server.getAddress().getPort();
+      issuer = base + "/realms/dicoogle";
+      server.createContext(
+          "/realms/dicoogle/.well-known/openid-configuration",
+          exchange ->
+              respond(
+                  exchange,
+                  200,
+                  "{\"issuer\":\"%s\",\"token_endpoint\":\"%s/token\",\"end_session_endpoint\":\"%s/logout\"}"
+                      .formatted(issuer, issuer, issuer)));
+      server.createContext(
+          "/realms/dicoogle/token",
+          exchange -> {
+            String form = new String(exchange.getRequestBody().readAllBytes());
+            forms.put("/token", form);
+            tokenCalls++;
+            if (down) {
+              respond(exchange, 503, "{}");
+              return;
+            }
+            boolean ok =
+                form.contains("grant_type=password")
+                    ? form.contains("password=pw")
+                    : refreshAccepted && form.contains("refresh_token=rt-1");
+            respond(
+                exchange,
+                ok ? 200 : 400,
+                ok
+                    ? "{\"access_token\":\"%s\",\"refresh_token\":\"rt-1\",\"refresh_expires_in\":1800}"
+                        .formatted(accessToken())
+                    : "{\"error\":\"invalid_grant\"}");
+          });
+      server.createContext(
+          "/realms/dicoogle/logout",
+          exchange -> {
+            forms.put("/logout", new String(exchange.getRequestBody().readAllBytes()));
+            exchange.sendResponseHeaders(204, -1);
+            exchange.close();
+          });
+      server.start();
+    }
+
+    OidcAuthenticationBackend backend() {
+      OidcAuthProperties props = properties(issuer);
+      props.setPasswordGrantEnabled(true);
+      return new OidcAuthenticationBackend(props, decoder(props), clock);
+    }
+
+    String lastForm(String path) {
+      return forms.getOrDefault(path, "");
+    }
+
+    private String accessToken() {
+      try {
+        // signed with the real clock (the decoder checks it); expires before the test clock moves
+        return sign(
             key,
             issuer,
             c ->
                 c.claim("preferred_username", "alice")
-                    .claim("realm_access", Map.of("roles", List.of("dicoogle-admin"))));
-    server.createContext(
-        "/realms/dicoogle/.well-known/openid-configuration",
-        exchange -> {
-          byte[] body =
-              ("{\"issuer\":\"" + issuer + "\",\"token_endpoint\":\"" + issuer + "/token\"}")
-                  .getBytes(StandardCharsets.UTF_8);
-          exchange.sendResponseHeaders(200, body.length);
-          exchange.getResponseBody().write(body);
-          exchange.close();
-        });
-    server.createContext(
-        "/realms/dicoogle/token",
-        exchange -> {
-          String request = new String(exchange.getRequestBody().readAllBytes());
-          form.set(request);
-          boolean ok = request.contains("password=pw");
-          byte[] body =
-              (ok
-                      ? "{\"access_token\":\"" + token + "\",\"token_type\":\"Bearer\"}"
-                      : "{\"error\":\"invalid_grant\"}")
-                  .getBytes(StandardCharsets.UTF_8);
-          exchange.sendResponseHeaders(ok ? 200 : 401, body.length);
-          exchange.getResponseBody().write(body);
-          exchange.close();
-        });
-    server.start();
-    return issuer;
+                    .claim(
+                        "realm_access",
+                        Map.of("roles", admin ? List.of("dicoogle-admin") : List.of())));
+      } catch (Exception ex) {
+        throw new IllegalStateException(ex);
+      }
+    }
+
+    private void respond(com.sun.net.httpserver.HttpExchange exchange, int status, String body)
+        throws java.io.IOException {
+      byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+      exchange.sendResponseHeaders(status, bytes.length);
+      exchange.getResponseBody().write(bytes);
+      exchange.close();
+    }
   }
 }

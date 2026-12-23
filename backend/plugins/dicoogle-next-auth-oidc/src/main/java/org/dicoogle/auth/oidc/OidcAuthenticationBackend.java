@@ -9,8 +9,11 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.text.ParseException;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -18,6 +21,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import org.dicoogle.sdk.PluginMetadata;
 import org.dicoogle.sdk.auth.AuthenticatedUser;
@@ -50,14 +55,25 @@ public class OidcAuthenticationBackend
   private static final Logger log = LoggerFactory.getLogger(OidcAuthenticationBackend.class);
   private static final Duration HTTP_TIMEOUT = Duration.ofSeconds(10);
 
+  /** Renew access tokens this long before they expire, to absorb clock skew. */
+  private static final Duration EXPIRY_MARGIN = Duration.ofSeconds(30);
+
+  /** How long a session without a refresh token expiry is kept after its access token expires. */
+  private static final Duration SESSION_RETENTION = Duration.ofHours(24);
+
+  /** The user attribute naming the provider session of a password-grant login. */
+  static final String SESSION_ATTRIBUTE = "oidcSession";
+
   private final OidcAuthProperties properties;
   private final PluginMetadata metadata;
   private final HttpClient http;
+  private final Clock clock;
+  private final Map<String, ProviderSession> sessions = new ConcurrentHashMap<>();
   private volatile JwtDecoder decoder;
-  private volatile String tokenEndpoint;
+  private volatile Map<String, Object> providerMetadata;
 
   public OidcAuthenticationBackend(OidcAuthProperties properties) {
-    this(properties, null);
+    this(properties, null, Clock.systemUTC());
   }
 
   /**
@@ -65,13 +81,15 @@ public class OidcAuthenticationBackend
    *
    * @param properties the settings
    * @param decoder a JWT decoder to use instead of one built from the issuer's metadata (tests)
+   * @param clock the clock used to check session expiry (tests)
    */
-  OidcAuthenticationBackend(OidcAuthProperties properties, JwtDecoder decoder) {
+  OidcAuthenticationBackend(OidcAuthProperties properties, JwtDecoder decoder, Clock clock) {
     requireText(properties.getIssuerUri(), "app.auth.oidc.issuer-uri");
     requireText(properties.getClientId(), "app.auth.oidc.client-id");
     this.properties = properties;
     this.metadata = new PluginMetadata(properties.getId(), "OpenID Connect", "0.1.0", PLUGIN_TYPE);
     this.decoder = decoder;
+    this.clock = clock;
     this.http = HttpClient.newBuilder().connectTimeout(HTTP_TIMEOUT).build();
   }
 
@@ -115,46 +133,169 @@ public class OidcAuthenticationBackend
     if (!properties.isPasswordGrantEnabled()) {
       return Optional.empty();
     }
-    Map<String, String> form = new LinkedHashMap<>();
+    Map<String, String> form = clientForm();
     form.put("grant_type", "password");
-    form.put("client_id", properties.getClientId());
-    if (properties.getClientSecret() != null && !properties.getClientSecret().isBlank()) {
-      form.put("client_secret", properties.getClientSecret());
-    }
     form.put("username", username);
     form.put("password", password);
     form.put("scope", String.join(" ", properties.getScopes()));
 
-    HttpRequest request =
-        HttpRequest.newBuilder(URI.create(tokenEndpoint()))
-            .timeout(HTTP_TIMEOUT)
-            .header("Content-Type", "application/x-www-form-urlencoded")
-            .header("Accept", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(urlEncode(form)))
-            .build();
-    HttpResponse<String> response = send(request);
-    if (response.statusCode() == 400 || response.statusCode() == 401) {
+    Optional<TokenResponse> tokens = requestTokens(form);
+    if (tokens.isEmpty()) {
       // invalid_grant: wrong user name or password
+      return Optional.empty();
+    }
+    purgeEndedSessions();
+    String sessionId = UUID.randomUUID().toString();
+    Optional<AuthenticatedUser> user = sessionUser(tokens.get(), sessionId);
+    user.ifPresent(u -> sessions.put(sessionId, new ProviderSession(u, tokens.get(), now())));
+    return user;
+  }
+
+  /**
+   * Keeps a password-grant session in step with the provider: once the access token expires it is
+   * renewed with the refresh token, which picks up role changes and fails if the user was disabled
+   * or logged out at the provider.
+   */
+  @Override
+  public Optional<AuthenticatedUser> refresh(AuthenticatedUser cached) {
+    Object sessionId = cached.attributes().get(SESSION_ATTRIBUTE);
+    if (!(sessionId instanceof String sid)) {
+      return Optional.of(cached);
+    }
+    ProviderSession session = sessions.get(sid);
+    if (session == null) {
+      return Optional.empty();
+    }
+    if (!session.accessExpired(now())) {
+      return Optional.of(session.user());
+    }
+    synchronized (session) {
+      ProviderSession current = sessions.get(sid);
+      if (current == null) {
+        return Optional.empty();
+      }
+      if (!current.accessExpired(now())) {
+        return Optional.of(current.user());
+      }
+      if (current.tokens().refreshToken() == null) {
+        sessions.remove(sid);
+        return Optional.empty();
+      }
+      Map<String, String> form = clientForm();
+      form.put("grant_type", "refresh_token");
+      form.put("refresh_token", current.tokens().refreshToken());
+      // provider unreachable: AuthenticationBackendException, the Dicoogle session is kept
+      Optional<TokenResponse> renewed = requestTokens(form);
+      Optional<AuthenticatedUser> user = renewed.flatMap(t -> sessionUser(t, sid));
+      if (user.isEmpty()) {
+        // session ended at the provider, user disabled, or no longer holds a required role
+        sessions.remove(sid);
+        return Optional.empty();
+      }
+      sessions.put(sid, new ProviderSession(user.get(), renewed.get(), now()));
+      return user;
+    }
+  }
+
+  /** Ends the provider session behind a password-grant login. */
+  @Override
+  public void logout(AuthenticatedUser user) {
+    Object sessionId = user.attributes().get(SESSION_ATTRIBUTE);
+    ProviderSession session = sessionId instanceof String sid ? sessions.remove(sid) : null;
+    if (session == null || session.tokens().refreshToken() == null) {
+      return;
+    }
+    Map<String, String> form = clientForm();
+    String endpoint = endpoint("end_session_endpoint");
+    if (endpoint != null) {
+      // Keycloak ends the session when given the refresh token
+      form.put("refresh_token", session.tokens().refreshToken());
+    } else {
+      endpoint = endpoint("revocation_endpoint");
+      if (endpoint == null) {
+        log.debug("Provider has no end_session_endpoint or revocation_endpoint");
+        return;
+      }
+      form.put("token", session.tokens().refreshToken());
+      form.put("token_type_hint", "refresh_token");
+    }
+    HttpResponse<String> response = send(post(endpoint, form));
+    if (response.statusCode() / 100 != 2) {
+      throw new AuthenticationBackendException(
+          "Provider logout returned HTTP " + response.statusCode());
+    }
+  }
+
+  private Optional<AuthenticatedUser> sessionUser(TokenResponse tokens, String sessionId) {
+    Jwt jwt;
+    try {
+      jwt = decoder().decode(tokens.accessToken());
+    } catch (JwtException ex) {
+      throw new AuthenticationBackendException("Provider issued an invalid access token", ex);
+    }
+    return toUser(jwt)
+        .map(
+            u -> {
+              Map<String, Object> attributes = new HashMap<>(u.attributes());
+              attributes.put(SESSION_ATTRIBUTE, sessionId);
+              return new AuthenticatedUser(
+                  u.username(), u.backendId(), u.displayName(), u.roles(), attributes);
+            });
+  }
+
+  /** Calls the token endpoint; empty when the provider rejects the grant (HTTP 400/401). */
+  private Optional<TokenResponse> requestTokens(Map<String, String> form) {
+    String endpoint = endpoint("token_endpoint");
+    if (endpoint == null) {
+      throw new AuthenticationBackendException("Discovery document has no token_endpoint");
+    }
+    HttpResponse<String> response = send(post(endpoint, form));
+    if (response.statusCode() == 400 || response.statusCode() == 401) {
       return Optional.empty();
     }
     if (response.statusCode() != 200) {
       throw new AuthenticationBackendException(
           "Token endpoint returned HTTP " + response.statusCode());
     }
-    Object accessToken;
+    Map<String, Object> body;
     try {
-      accessToken = JSONObjectUtils.parse(response.body()).get("access_token");
+      body = JSONObjectUtils.parse(response.body());
     } catch (ParseException ex) {
       throw new AuthenticationBackendException("Malformed token endpoint response", ex);
     }
-    if (!(accessToken instanceof String token)) {
+    if (!(body.get("access_token") instanceof String accessToken)) {
       throw new AuthenticationBackendException("Token endpoint response has no access_token");
     }
-    try {
-      return toUser(decoder().decode(token));
-    } catch (JwtException ex) {
-      throw new AuthenticationBackendException("Provider issued an invalid access token", ex);
+    String refreshToken = body.get("refresh_token") instanceof String r ? r : null;
+    long refreshExpiresIn = body.get("refresh_expires_in") instanceof Number n ? n.longValue() : 0L;
+    return Optional.of(new TokenResponse(accessToken, refreshToken, refreshExpiresIn));
+  }
+
+  private void purgeEndedSessions() {
+    Instant now = now();
+    sessions.values().removeIf(session -> session.ended(now));
+  }
+
+  private Map<String, String> clientForm() {
+    Map<String, String> form = new LinkedHashMap<>();
+    form.put("client_id", properties.getClientId());
+    if (properties.getClientSecret() != null && !properties.getClientSecret().isBlank()) {
+      form.put("client_secret", properties.getClientSecret());
     }
+    return form;
+  }
+
+  private HttpRequest post(String endpoint, Map<String, String> form) {
+    return HttpRequest.newBuilder(URI.create(endpoint))
+        .timeout(HTTP_TIMEOUT)
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .header("Accept", "application/json")
+        .POST(HttpRequest.BodyPublishers.ofString(urlEncode(form)))
+        .build();
+  }
+
+  private Instant now() {
+    return clock.instant();
   }
 
   Optional<AuthenticatedUser> toUser(Jwt jwt) {
@@ -181,7 +322,7 @@ public class OidcAuthenticationBackend
     }
 
     Map<String, Object> attributes = new HashMap<>();
-    attributes.put("sub", jwt.getSubject());
+    putIfPresent(attributes, "sub", jwt.getSubject());
     attributes.put("providerRoles", List.copyOf(providerRoles));
     putIfPresent(attributes, "email", jwt.getClaimAsString("email"));
     if (jwt.getExpiresAt() != null) {
@@ -196,7 +337,9 @@ public class OidcAuthenticationBackend
     Set<String> roles = new LinkedHashSet<>();
     for (String path : properties.getRoleClaims()) {
       Object value = claims;
-      for (String key : path.replace("{clientId}", properties.getClientId()).split("\\.")) {
+      // split first: a client id may itself contain dots
+      for (String segment : path.split("\\.")) {
+        String key = segment.replace("{clientId}", properties.getClientId());
         value = value instanceof Map<?, ?> map ? map.get(key) : null;
       }
       if (value instanceof Collection<?> values) {
@@ -239,16 +382,16 @@ public class OidcAuthenticationBackend
   }
 
   OAuth2TokenValidator<Jwt> validator() {
-    List<String> audiences =
-        properties.getAudiences().isEmpty()
-            ? List.of(properties.getClientId())
-            : properties.getAudiences();
+    List<String> audiences = List.copyOf(properties.getAudiences());
+    String clientId = properties.getClientId();
     OAuth2TokenValidator<Jwt> audience =
         jwt -> {
           List<String> aud = jwt.getAudience() == null ? List.of() : jwt.getAudience();
+          // explicit audiences are strict; otherwise the token must be for, or issued to, Dicoogle
           boolean ok =
-              aud.stream().anyMatch(audiences::contains)
-                  || properties.getClientId().equals(jwt.getClaimAsString("azp"));
+              audiences.isEmpty()
+                  ? aud.contains(clientId) || clientId.equals(jwt.getClaimAsString("azp"))
+                  : aud.stream().anyMatch(audiences::contains);
           return ok
               ? OAuth2TokenValidatorResult.success()
               : OAuth2TokenValidatorResult.failure(
@@ -258,9 +401,10 @@ public class OidcAuthenticationBackend
         JwtValidators.createDefaultWithIssuer(properties.getIssuerUri()), audience);
   }
 
-  private String tokenEndpoint() {
-    String endpoint = tokenEndpoint;
-    if (endpoint == null) {
+  /** An endpoint from the provider's discovery document, or null if it has none. */
+  private String endpoint(String name) {
+    Map<String, Object> discovered = providerMetadata;
+    if (discovered == null) {
       String discovery =
           properties.getIssuerUri().replaceAll("/+$", "") + "/.well-known/openid-configuration";
       HttpResponse<String> response =
@@ -270,17 +414,14 @@ public class OidcAuthenticationBackend
             "OpenID Connect discovery returned HTTP " + response.statusCode());
       }
       try {
-        Object value = JSONObjectUtils.parse(response.body()).get("token_endpoint");
-        if (!(value instanceof String s) || s.isBlank()) {
-          throw new AuthenticationBackendException("Discovery document has no token_endpoint");
-        }
-        endpoint = s;
+        discovered =
+            Collections.unmodifiableMap(new HashMap<>(JSONObjectUtils.parse(response.body())));
       } catch (ParseException ex) {
         throw new AuthenticationBackendException("Malformed discovery document", ex);
       }
-      tokenEndpoint = endpoint;
+      providerMetadata = discovered;
     }
-    return endpoint;
+    return discovered.get(name) instanceof String value && !value.isBlank() ? value : null;
   }
 
   private HttpResponse<String> send(HttpRequest request) {
@@ -318,6 +459,33 @@ public class OidcAuthenticationBackend
   private static void requireText(String value, String name) {
     if (value == null || value.isBlank()) {
       throw new IllegalStateException(name + " must be set when the OIDC backend is enabled");
+    }
+  }
+
+  private record TokenResponse(String accessToken, String refreshToken, long refreshExpiresIn) {}
+
+  /** A password-grant login: the latest user and tokens from the provider. */
+  private record ProviderSession(AuthenticatedUser user, TokenResponse tokens, Instant since) {
+
+    Instant accessExpiresAt() {
+      Object value = user.attributes().get("expiresAt");
+      return value instanceof String s ? Instant.parse(s) : since;
+    }
+
+    boolean accessExpired(Instant now) {
+      return !now.isBefore(accessExpiresAt().minus(EXPIRY_MARGIN));
+    }
+
+    /** Whether the session can no longer be renewed and may be forgotten. */
+    boolean ended(Instant now) {
+      if (tokens.refreshToken() == null) {
+        return accessExpired(now);
+      }
+      Instant until =
+          tokens.refreshExpiresIn() > 0
+              ? since.plusSeconds(tokens.refreshExpiresIn())
+              : accessExpiresAt().plus(SESSION_RETENTION);
+      return now.isAfter(until);
     }
   }
 }

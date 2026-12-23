@@ -27,8 +27,9 @@ public class OidcAuthProperties {
   private String clientSecret;
 
   /**
-   * Accepted token audiences. A token is accepted when its {@code aud} contains one of them or its
-   * {@code azp} equals {@link #clientId}. Empty means {@link #clientId} only.
+   * Accepted token audiences. When set, a token is accepted only if its {@code aud} contains one of
+   * them. When empty, a token is accepted if its {@code aud} contains {@link #clientId} or its
+   * {@code azp} equals it.
    */
   private List<String> audiences = new ArrayList<>();
 
