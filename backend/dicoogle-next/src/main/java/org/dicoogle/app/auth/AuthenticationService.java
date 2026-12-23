@@ -72,17 +72,44 @@ public class AuthenticationService {
         BearerTokenAuthenticator.class, (backend, auth) -> auth.authenticateToken(token));
   }
 
-  /** Re-validates a user from a Dicoogle session; empty if the backend is gone or rejects them. */
+  /**
+   * Re-validates a user from a Dicoogle session.
+   *
+   * @return the current user, or empty if the session must end (backend no longer configured, user
+   *     gone or disabled)
+   * @throws AuthenticationBackendException if the backend cannot decide right now; the session
+   *     should be kept
+   */
   public Optional<AuthenticatedUser> refresh(AuthenticatedUser user) {
     AuthenticationBackend backend = byId.get(user.backendId());
     if (backend == null) {
       return Optional.empty();
     }
     try {
-      return backend.refresh(user);
+      Optional<AuthenticatedUser> current = backend.refresh(user);
+      return current == null ? Optional.empty() : current;
+    } catch (AuthenticationBackendException ex) {
+      log.warn(
+          "Authentication backend '{}' failed to refresh a user: {}",
+          user.backendId(),
+          ex.getMessage());
+      throw ex;
     } catch (RuntimeException ex) {
       log.warn("Authentication backend '{}' failed to refresh a user", user.backendId(), ex);
-      return Optional.empty();
+      throw new AuthenticationBackendException("Failed to refresh user", ex);
+    }
+  }
+
+  /** Tells the backend that authenticated the user that their session ended. Never throws. */
+  public void logout(AuthenticatedUser user) {
+    AuthenticationBackend backend = byId.get(user.backendId());
+    if (backend == null) {
+      return;
+    }
+    try {
+      backend.logout(user);
+    } catch (RuntimeException ex) {
+      log.warn("Authentication backend '{}' failed to log a user out", user.backendId(), ex);
     }
   }
 

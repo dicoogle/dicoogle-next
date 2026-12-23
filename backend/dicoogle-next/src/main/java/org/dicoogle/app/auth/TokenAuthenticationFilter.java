@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Optional;
 import org.dicoogle.sdk.auth.AuthenticatedUser;
+import org.dicoogle.sdk.auth.AuthenticationBackendException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -68,7 +69,13 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
     }
     TokenEntry entry = tokenService.validateToken(token);
     if (entry != null) {
-      Optional<AuthenticatedUser> current = authenticationService.refresh(entry.getUser());
+      Optional<AuthenticatedUser> current;
+      try {
+        current = authenticationService.refresh(entry.getUser());
+      } catch (AuthenticationBackendException ex) {
+        // temporary backend failure: refuse this request but keep the session
+        return Optional.empty();
+      }
       if (current.isEmpty()) {
         // user deleted or disabled — the session is no longer valid
         tokenService.revokeToken(token);

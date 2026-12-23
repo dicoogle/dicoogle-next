@@ -55,6 +55,25 @@ class LoginControllerTest {
   }
 
   @Test
+  void logoutEndsTheSession() throws Exception {
+    String body =
+        mockMvc
+            .perform(post("/login").param("username", "dicoogle").param("password", "dicoogle"))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String token = new ObjectMapper().readTree(body).get("token").asText();
+
+    mockMvc
+        .perform(post("/logout").header("Authorization", "Bearer " + token))
+        .andExpect(status().isOk());
+    mockMvc
+        .perform(get("/system/status").header("Authorization", "Bearer " + token))
+        .andExpect(status().isUnauthorized());
+  }
+
+  @Test
   void wrongPasswordIsRejected() throws Exception {
     mockMvc
         .perform(post("/login").param("username", "dicoogle").param("password", "nope"))

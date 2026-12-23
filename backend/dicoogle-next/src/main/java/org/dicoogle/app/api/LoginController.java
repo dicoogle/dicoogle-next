@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import org.dicoogle.app.auth.AuthenticationService;
+import org.dicoogle.app.auth.TokenEntry;
 import org.dicoogle.app.auth.TokenService;
 import org.dicoogle.sdk.auth.AuthenticatedUser;
 import org.dicoogle.sdk.auth.LoginMethod;
@@ -105,14 +106,33 @@ public class LoginController {
   }
 
   @PostMapping("/logout")
-  @Operation(summary = "Invalidate the current bearer token")
+  @Operation(summary = "End the current session")
   public ResponseEntity<Map<String, Object>> logout(HttpServletRequest request) {
+    String token = sessionToken(request);
+    if (token != null) {
+      TokenEntry entry = tokenService.validateToken(token);
+      tokenService.revokeToken(token);
+      if (entry != null) {
+        authenticationService.logout(entry.getUser());
+      }
+    }
+    // tokens issued by an external provider are not held by Dicoogle: they stay valid until they
+    // expire, and the client ends the session at the provider
+    return ResponseEntity.ok(Map.of("success", true));
+  }
+
+  /** The token as {@code TokenAuthenticationFilter} reads it: header first, then query string. */
+  private static String sessionToken(HttpServletRequest request) {
     String header = request.getHeader("Authorization");
     if (header != null && !header.isBlank()) {
-      String token = header.startsWith("Bearer ") ? header.substring(7) : header;
-      tokenService.revokeToken(token);
+      if (header.startsWith("Basic ")) {
+        return null;
+      }
+      String token = (header.startsWith("Bearer ") ? header.substring(7) : header).trim();
+      return token.isEmpty() ? null : token;
     }
-    return ResponseEntity.ok(Map.of("success", true));
+    String token = request.getParameter("token");
+    return token == null || token.isBlank() ? null : token;
   }
 
   @SuppressWarnings("unchecked")

@@ -83,6 +83,41 @@ class AuthenticationServiceTest {
   }
 
   @Test
+  void refreshFailureIsReportedNotTreatedAsUserGone() {
+    var flaky =
+        new FakeBackend("a", "alice", "pw") {
+          @Override
+          public Optional<AuthenticatedUser> refresh(AuthenticatedUser cached) {
+            throw new IllegalStateException("provider down");
+          }
+        };
+    var service = new AuthenticationService(List.of(flaky), List.of());
+
+    assertThrows(
+        AuthenticationBackendException.class,
+        () -> service.refresh(AuthenticatedUser.of("alice", "a", Set.of())));
+  }
+
+  @Test
+  void logoutGoesToTheIssuingBackendAndNeverThrows() {
+    var calls = new java.util.ArrayList<String>();
+    var a =
+        new FakeBackend("a", "alice", "pw") {
+          @Override
+          public void logout(AuthenticatedUser user) {
+            calls.add(user.username());
+            throw new IllegalStateException("provider down");
+          }
+        };
+    var service = new AuthenticationService(List.of(a), List.of());
+
+    service.logout(AuthenticatedUser.of("alice", "a", Set.of()));
+    service.logout(AuthenticatedUser.of("bob", "gone", Set.of()));
+
+    assertEquals(List.of("alice"), calls);
+  }
+
+  @Test
   void rejectsUnknownAndDuplicateIds() {
     var a = new FakeBackend("a", "alice", "pw");
     assertThrows(
