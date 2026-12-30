@@ -326,3 +326,24 @@ findscu -v -S -k QueryRetrieveLevel=STUDY -k "PatientName=brain modality:MR" \
 movescu -v -S -k QueryRetrieveLevel=STUDY -k StudyInstanceUID=<StudyUID> \
   -aet TESTSCU -aec DICOOGLE localhost 1045 DEST_AE
 ```
+
+### Local CT and segmentation round trip
+
+From `backend/`, run the opt-in case with the Maven wrapper.
+
+```sh
+./mvnw -DlocalCtSeg=true -Dtest=DicomwebSegmentationTest -Dsurefire.failIfNoSpecifiedTests=false test
+```
+
+Check the report for one passing test with zero skips. The test uses Spring MockMvc,
+a temporary file store and a fresh Lucene index. It needs no running archive or
+patient data. It starts with files on disk, so it covers QIDO-RS queries and
+WADO-RS instance retrieval, excluding upload and network transport.
+
+The [synthetic fixtures](https://github.com/ayaanrustagi/ScanFuzz/tree/2142170799118b78999a9a5a01a9333cacd177b6/scanfuzz/cases/odd-multi-frame)
+in `dicoogle-next/src/test/resources/ct-seg/` contain three CT slices and one
+binary SEG. Each 7 × 9 mask uses 63 bits, so the second and third frames
+start inside a byte. The test checks both series' instance sets, retrieved
+identifiers, pixel bytes and decoded mask positions. The frames reference
+CT slices 3, 2 and 1 in that order. Comparing each reference separately
+catches a swap even when every pixel stays the same.
