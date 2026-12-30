@@ -6,7 +6,7 @@ The backend now starts without an external database dependency.
 
 ```bash
 mvn install
-java -jar dicoogle-next/target/dicoogle-next-0.0.1-SNAPSHOT.jar
+java -jar dicoogle-next/target/dicoogle-next-*-exec.jar
 ```
 
 Default profile is `dev`, which enables:
@@ -84,6 +84,97 @@ For JDBC mode, configure:
 - `app.dimse.cstore.config.jdbc.url`
 - `app.dimse.cstore.config.jdbc.username`
 - `app.dimse.cstore.config.jdbc.password`
+
+## Maven Artifacts (GitHub Packages)
+
+`org.dicoogle:dicoogle-next` (plain jar, plus the runnable `exec` classifier) and
+`org.dicoogle:dicoogle-next-sdk` are published to GitHub Packages by the
+**Publish Maven artifacts** workflow (on `v*` tags, manually, or from **Bump version**).
+
+GitHub Packages requires authentication even for reads. Add a token with `read:packages`
+to `~/.m2/settings.xml`:
+
+```xml
+<settings>
+  <servers>
+    <server>
+      <id>github</id>
+      <username>YOUR_GITHUB_USER</username>
+      <password>YOUR_TOKEN</password>
+    </server>
+  </servers>
+</settings>
+```
+
+Then reference the repository and dependency in your project:
+
+```xml
+<repositories>
+  <repository>
+    <id>github</id>
+    <url>https://maven.pkg.github.com/dicoogle/dicoogle-next</url>
+  </repository>
+</repositories>
+
+<dependency>
+  <groupId>org.dicoogle</groupId>
+  <artifactId>dicoogle-next-sdk</artifactId>
+  <version>0.0.1</version>
+</dependency>
+```
+
+To deploy from a machine (with a token that has `write:packages` in the `github` server entry):
+`./mvnw -DskipTests -pl dicoogle-next,dicoogle-next-sdk -am deploy`.
+
+## DICOM TLS
+
+DICOM TLS is supported for storage.
+Configure DICOM TLS in DIMSE services with the properties in `app.dimse.tls`
+
+```yaml
+app:
+  dimse:
+    tls:
+      protocols:
+        - TLSv1.2
+        - TLSv1.3
+      keystore-type: pkcs12
+      keystore: "keystore.p12"
+      keystore-password: "password"
+      truststore-type: pkcs12
+      truststore: "truststore.p12"
+      truststore-password: "password"
+      peer-certificate-required: true
+```
+
+A Java keystore should be prepared with
+the intended private key and certificate for the TLS servers.
+A truststore can be specified to support client authentication,
+in which case it is important to set `peer-certificate-required`.
+TLS protocols and cipher suites can also be configured
+via `app.dimse.tls.protocols` and `app.dimse.tls.cipher-suites`.
+
+Then a separate TLS server running in another port
+can be enabled for storage.
+If not specified, AE title and bind address are assumed to be
+the same as the non-TLS counterpart.
+
+```yaml
+app:
+  dimse:
+    # ...
+    cstore:
+      # C-STORE SCP without TLS: DICOOGLE-STORE@127.0.0.1:6666
+      enabled: true
+      ae-title: DICOOGLE-STORE
+      bind-address: 127.0.0.1
+      port: 6666
+      # C-STORE SCP with TLS: DICOOGLE-TLS@127.0.0.1:46666
+      tls:
+        enabled: true
+        ae-title: DICOOGLE-TLS
+        port: 46666
+```
 
 ## Legacy Proxy
 

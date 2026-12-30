@@ -1,3 +1,4 @@
+import dicoogleLogo from "@/assets/dicoogle-logo.png";
 import { useState, FormEvent, useEffect, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import {
@@ -11,6 +12,7 @@ import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { useAuthStore } from "@/stores/AuthStore";
 import { AlertCircle, Loader2 } from "lucide-react";
+import { PoweredByDicoogle } from "@/components/layout/PoweredByDicoogle";
 
 export function LoginPage() {
   const [username, setUsername] = useState("");
@@ -48,11 +50,11 @@ export function LoginPage() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-linear-to-br from-blue-50 to-indigo-100 dark:from-gray-900 dark:to-gray-800 p-4">
       <div className="w-full max-w-md">
-        {/* Logo and branding */}
+        {/* Logo */}
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center h-32 rounded-2xl mb-4">
             <img
-              src={`${import.meta.env.BASE_URL}logo.png`}
+              src={dicoogleLogo}
               alt="Dicoogle Logo"
             />
           </div>
@@ -139,8 +141,8 @@ export function LoginPage() {
             </form>
 
             {/* Footer */}
-            <div className="mt-6 text-center text-sm text-gray-600 dark:text-gray-400">
-              <p>Powered by Dicoogle Open Source PACS</p>
+            <div className="mt-6 flex justify-center">
+              <PoweredByDicoogle />
             </div>
           </CardContent>
         </Card>
