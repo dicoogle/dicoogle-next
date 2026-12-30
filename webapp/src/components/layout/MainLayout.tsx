@@ -1,8 +1,10 @@
+import dicoogleLogo from "@/assets/dicoogle-logo.png";
 import React, { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuthStore } from "@/stores/AuthStore";
 import { IndexerModal } from "@/features/indexer/IndexerModal";
 import { useSidebarMenuExtensions } from "@/plugin-system";
+import { PoweredByDicoogle } from "./PoweredByDicoogle";
 
 import { Search, Settings, FolderOpen, User } from "lucide-react";
 
@@ -45,7 +47,7 @@ export function MainLayout({ children }: MainLayoutProps) {
             onClick={() => navigate("/search")}
           >
             <img
-              src={`${import.meta.env.BASE_URL}logo.png`}
+              src={dicoogleLogo}
               alt="Dicoogle Logo"
               className="w-32 h-16 rounded-md object-contain"
             />
@@ -124,6 +126,10 @@ export function MainLayout({ children }: MainLayoutProps) {
 
       {/* Page content */}
       <main className="flex-1">{children}</main>
+
+      <footer className="sticky bottom-0 z-10 border-t border-border bg-card/80 backdrop-blur-xs py-1.5 flex justify-center">
+        <PoweredByDicoogle />
+      </footer>
 
       {/* Indexer Modal */}
       <IndexerModal

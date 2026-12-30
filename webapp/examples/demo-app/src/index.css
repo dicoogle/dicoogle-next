@@ -1,0 +1,5 @@
+@import "tailwindcss";
+@import "@dicoogle/dicoogle-next-webapp/styles.css";
+
+/* The CSV export plugin is a linked package outside src/; let Tailwind see its classes too. */
+@source "../packages";
