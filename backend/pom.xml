@@ -29,6 +29,7 @@
         <module>plugins/dicoogle-next-storage-file-rw</module>
         <module>plugins/dicoogle-next-query-file</module>
         <module>plugins/dicoogle-next-query-lucene</module>
+        <module>plugins/dicoogle-next-auth-oidc</module>
     </modules>
 
     <properties>
